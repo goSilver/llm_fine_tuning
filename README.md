@@ -8,7 +8,7 @@
 #### 1.1 环境准备
 1. GPU准备
 
-在https://autodl.com/market/list租用一台 RTX 5090 * 1卡
+在 https://autodl.com/market/list 租用一台 RTX 5090 * 1卡
 ![](imgs/autodl-rtx5090.png)
 显卡配置详情:
 
