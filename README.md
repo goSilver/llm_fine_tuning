@@ -11,9 +11,11 @@
 在https://autodl.com/market/list租用一台 RTX 5090 * 1卡
 ![](imgs/autodl-rtx5090.png)
 显卡配置详情:
+
 ![](imgs/rtx5090.png)
 
 2. 配置环境变量
+
 在ipynb文件开头添加
 ```python
 %env HF_ENDPOINT=https://hf-mirror.com
@@ -21,18 +23,22 @@
 ```
 
 3. 安装依赖包
+
 ```python
 pip install transformers, datasets
 ```
 #### 1.2 模型训练
 1. 模型准备
+
 见1_sft-train.ipynb文件。
 本次选择Qwen/Qwen3-0.6B模型作为基础模型，并下载到本地。
 
 2. 数据集准备
+
 见data目录下的keywords_data_train.jsonl、keywords_data_test.jsonl文件。
 
 3. 模型训练
+
 训练参数说明：
 ```python
 training_args = SFTConfig(
@@ -53,8 +59,10 @@ training_args = SFTConfig(
 ```
 
 4. 训练结果
+
 训练截图:
 ![](imgs/sft-train-result.png)
+
 模型训练结果：
 ![](imgs/qwen3-06b-after-train.png)
 
