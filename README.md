@@ -90,21 +90,21 @@ pip install peft
 ```python
 from peft import LoraConfig
 
-# TODO: Configure LoRA parameters
-# r: rank dimension for LoRA update matrices (smaller = more compression)
+# 配置 LoRA 参数
+# r: LoRA 更新矩阵的秩维度（越小压缩率越高）
 rank_dimension = 4
-# lora_alpha: scaling factor for LoRA layers (higher = stronger adaptation)
+# lora_alpha: LoRA 层的缩放系数（越大适配强度越高）
 lora_alpha = 8
-# lora_dropout: dropout probability for LoRA layers (helps prevent overfitting)
+# lora_dropout: LoRA 层的 dropout 概率（防止过拟合）
 lora_dropout = 0.05
 
 peft_config = LoraConfig(
-    r=rank_dimension,           # Rank dimension - typically between 4-32
-    lora_alpha=lora_alpha,      # LoRA scaling factor - typically 2x rank
-    lora_dropout=lora_dropout,  # Dropout probability for LoRA layers
-    bias="none",                # Bias type for LoRA. the corresponding biases will be updated during training.
-    target_modules="all-linear",  # Which modules to apply LoRA to
-    task_type="CAUSAL_LM",      # Task type for model architecture
+    r=rank_dimension,               # 秩维度，通常取值 4-32
+    lora_alpha=lora_alpha,          # LoRA 缩放系数，通常设为 rank 的 2 倍
+    lora_dropout=lora_dropout,      # LoRA 层的 dropout 概率
+    bias="none",                    # 偏置训练策略，"none" 表示不更新 bias
+    target_modules="all-linear",    # 应用 LoRA 的目标模块，"all-linear" 表示所有线性层
+    task_type="CAUSAL_LM",          # 任务类型：因果语言模型
 )
 
 ···
