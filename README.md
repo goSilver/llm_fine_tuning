@@ -66,3 +66,6 @@ training_args = SFTConfig(
 模型训练结果：
 ![](imgs/qwen3-06b-after-train.png)
 
+#### 1.3 模型推理
+见2_sft-infer.ipynb文件。
+
