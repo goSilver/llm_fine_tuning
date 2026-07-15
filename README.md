@@ -1,5 +1,5 @@
 # 大模型SFT&LoRA微调实战
-本项目基于SFT、LoRA、QLoRA和unsloth实践了大模型微调、合并和推理。
+本项目基于**SFT、LoRA、QLoRA、unsloth**和**DeepSpeed**实践了大模型微调、合并和推理。
 
 **1. 当前现状**
 
