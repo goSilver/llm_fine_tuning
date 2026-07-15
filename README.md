@@ -227,3 +227,68 @@ tokenizer = AutoTokenizer.from_pretrained(model_name)
 
 **2. 合并后的模型文件**
 ![](imgs/QLoRA-train-after.png)
+
+## 四、基于unsloth的模型微调
+
+- 硬件资源：RTX 5090 * 1
+- 模型选择：Qwen/Qwen3-8B
+- 数据集选择：data/keywords_data_train.jsonl、data/keywords_data_test.jsonl
+- 参考文章：
+  - https://huggingface.co/docs/trl/main/en/unsloth_integration
+  - https://unsloth.ai/docs/get-started/fine-tuning-llms-guide/datasets-guide
+
+### 4.1 环境准备
+
+**1. 安装unsloth包**
+```shell
+pip install unsloth
+```
+
+### 4.2 模型训练
+**1. 核心代码**
+```python
+# 加载模型和分词器
+from transformers import AutoModelForCausalLM,AutoTokenizer
+import torch
+from unsloth import FastLanguageModel
+
+model_name = 'Qwen/Qwen3-8B'
+max_length = 2048  # 支持自动 RoPE 缩放，可设为任意值
+
+# 加载 4bit 量化模型（节省显存）
+model, tokenizer = FastLanguageModel.from_pretrained(
+    model_name=model_name,
+    max_seq_length=max_length,       # 最大序列长度
+    dtype=None,                      # None=自动检测。Tesla T4/V100 用 float16，Ampere+ 用 bfloat16
+    load_in_4bit=True,               # 启用 4bit 量化以减少显存占用
+)
+
+# 对模型添加 LoRA 适配器权重
+model = FastLanguageModel.get_peft_model(
+    model,
+    r=16,                            # LoRA 秩维度，越大适配能力越强但参数量越多
+    target_modules=[                 # 应用 LoRA 的目标模块（Qwen 的注意力层和 FFN 层）
+        "q_proj",                    # 查询投影
+        "k_proj",                    # 键投影
+        "v_proj",                    # 值投影
+        "o_proj",                    # 输出投影
+        "gate_proj",                 # 门控投影
+        "up_proj",                   # 上投影
+        "down_proj",                 # 下投影
+    ],
+    lora_alpha=16,                   # LoRA 缩放系数，通常与 r 相同
+    lora_dropout=0,                  # Dropout=0 时 unsloth 有优化加速
+    bias="none",                     # bias="none" 时 unsloth 有优化加速
+    use_gradient_checkpointing=True, # 启用梯度检查点，用算力换显存
+    random_state=3407,               # 随机种子，保证可复现性
+)
+```
+
+**2. 训练结果**
+
+训练截图：
+![](imgs/unsloth-train-result.png)
+
+模型训练结果文件：
+![](imgs/unsloth-train-files.png)
+
