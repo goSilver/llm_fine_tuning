@@ -334,6 +334,6 @@ accelerate launch --config-file /root/.cache/huggingface/accelerate/default_conf
 分别执行 **4GPU** 下ZeRO3、ZeRO2、ZeRO1的训练耗时如下：
 ![](imgs/zero-with-4gpu.png)
 
-分别执行 **2GPU** 下ZeRO3、ZeRO2、ZeRO1的训练耗时如下：
+分别执行 **2GPU** 下ZeRO3的训练耗时如下：
 ![](imgs/zero-with-2gpu.png)
 
