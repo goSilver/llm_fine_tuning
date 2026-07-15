@@ -304,7 +304,7 @@ model = FastLanguageModel.get_peft_model(
 
 ## 五、基于DeepSpeed的分布式训练
 
-- 硬件资源：RTX 5090 * 4
+- 硬件资源：H800(80G) * 4
 - 模型选择：Qwen/Qwen3-8B
 - 数据集选择：data/psychology_data.jsonl
 - 参考文章：https://huggingface.co/docs/trl/main/en/deepspeed_integration
