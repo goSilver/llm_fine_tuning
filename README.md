@@ -161,3 +161,62 @@ merged_model = peft_model.merge_and_unload()
 **2. 合并后的模型文件**
 
 ![](imgs/lora-merged-model.png)
+
+### 三、基于QLoRA的模型微调、合并和推理
+
+- 硬件资源：RTX 5090 * 1
+- 模型选择：Qwen/Qwen3-8B
+- 数据集选择：data/keywords_data_train.jsonl、data/keywords_data_test.jsonl
+- 参考文章：https://huggingface.co/docs/peft/developer_guides/quantization
+
+#### 3.1 环境准备
+
+**1. 安装bitsandbytes包**
+```shell
+pip install bitsandbytes
+```
+
+#### 3.2 模型训练
+**1. 集成QLoRA配置**
+```python
+# 加载model和Tokenizer
+from transformers import AutoModelForCausalLM,AutoTokenizer
+import torch
+from transformers import BitsAndBytesConfig
+from peft import prepare_model_for_kbit_training
+
+# 集成量化配置BitsAndBytesConfig
+# 将 load_in_4bit 设为 True，以便在加载模型时将其量化为 4 位
+# 将 bnb_4bit_quant_type 设为 "nf4"，以使用一种特殊的 4 位数据类型来处理从正态分布初始化的权重
+# 将 bnb_4bit_use_double_quant 设为 True，以使用嵌套量化方案对已量化的权重进行二次量化
+# 将 bnb_4bit_compute_dtype 设为 torch.bfloat16，以使用 bfloat16 实现更快的计算
+config = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_use_double_quant=True,
+    bnb_4bit_compute_dtype=torch.bfloat16,
+)
+
+model_name = 'Qwen/Qwen3-8B'
+# 将配置传递给 from_pretrained 方法。
+model = AutoModelForCausalLM.from_pretrained(model_name,quantization_config=config)
+# 调用 prepare_model_for_kbit_training() 函数，对量化后的模型进行预处理，以便进行训练。
+model = prepare_model_for_kbit_training(model)
+tokenizer = AutoTokenizer.from_pretrained(model_name)
+```
+
+**2. 训练结果**
+
+训练截图：
+![](imgs/QLoRA-train-result.png)
+
+模型训练结果文件：
+![](imgs/QLoRA-train-files.png)
+
+#### 3.3 模型合并&推理
+**1. 模型合并**
+
+见6_sft_QLoRA_inference.ipynb文件。逻辑同LoRA。
+
+**2. 合并后的模型文件**
+![](imgs/QLoRA-train-after.png)
