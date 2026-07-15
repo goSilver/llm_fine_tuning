@@ -44,7 +44,7 @@ GPU ：NVIDIA GeForce RTX 5090, 1
 **3. 安装依赖包**
 
 ```python
-pip install transformers, datasets
+pip install transformers datasets
 ```
 ### 1.2 模型训练
 **1. 模型准备**
