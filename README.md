@@ -302,3 +302,38 @@ model = FastLanguageModel.get_peft_model(
 模型训练结果文件：
 ![](imgs/unsloth-train-files.png)
 
+## 五、基于DeepSpeed的分布式训练
+
+- 硬件资源：RTX 5090 * 4
+- 模型选择：Qwen/Qwen3-8B
+- 数据集选择：data/psychology_data.jsonl
+- 参考文章：https://huggingface.co/docs/trl/main/en/deepspeed_integration
+
+### 5.1 环境准备 
+**1. 安装依赖包**
+```shell
+pip install trl accelerate deepspeed
+```
+
+### 5.2 模型训练
+**1. 生成accelerate配置文件**
+```shell
+accelerate config
+```
+![](imgs/accelerate-config.png)
+
+生成配置文件内容如下：
+![](imgs/accelerate-config-result.png)
+
+**2. 执行训练命令**
+```shell
+accelerate launch --config-file /root/.cache/huggingface/accelerate/default_config.yaml  sft-full-deepspeed.py
+```
+
+### 5.3 训练结果
+分别执行 **4GPU** 下ZeRO3、ZeRO2、ZeRO1的训练耗时如下：
+![](imgs/zero-with-4gpu.png)
+
+分别执行 **2GPU** 下ZeRO3、ZeRO2、ZeRO1的训练耗时如下：
+![](imgs/zero-with-2gpu.png)
+
