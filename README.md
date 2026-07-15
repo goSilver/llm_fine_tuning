@@ -1,13 +1,13 @@
-## 大模型SFT&LoRA微调实战
+# 大模型SFT&LoRA微调实战
 本项目基于Qwen3-0.6B实践了SFT微调和基于Qwen3-8B实践了LoRA微调、合并和推理。
 
-### 一、基于SFT的模型微调和推理
+## 一、基于SFT的模型微调和推理
 - 硬件资源：RTX 5090 * 1
 - 模型选择：Qwen/Qwen3-0.6B
 - 数据集选择：data/keywords_data_train.jsonl、data/keywords_data_test.jsonl
 - 本次训练参考文章：https://huggingface.co/learn/llm-course/chapter11/3
 
-#### 1.1 环境准备
+### 1.1 环境准备
 **1. GPU准备**
 
 在 https://autodl.com/market/list 租用一台 RTX 5090 * 1卡
@@ -29,7 +29,7 @@
 ```python
 pip install transformers, datasets
 ```
-#### 1.2 模型训练
+### 1.2 模型训练
 **1. 模型准备**
 
 见1_sft-train.ipynb文件。
@@ -68,17 +68,17 @@ training_args = SFTConfig(
 模型训练结果：
 ![](imgs/qwen3-06b-after-train.png)
 
-#### 1.3 模型推理
+### 1.3 模型推理
 见2_sft-infer.ipynb文件。
 
-### 二、基于LoRA的模型微调、合并和推理
+## 二、基于LoRA的模型微调、合并和推理
 
 - 硬件资源：RTX 5090 * 1
 - 模型选择：Qwen/Qwen3-8B
 - 数据集选择：data/keywords_data_train.jsonl、data/keywords_data_test.jsonl
 - 参考文章：https://huggingface.co/learn/llm-course/chapter11/4
 
-#### 2.1 环境准备
+### 2.1 环境准备
 
 **1. 安装peft包**
 
@@ -86,7 +86,7 @@ training_args = SFTConfig(
 pip install peft
 ```
 
-#### 2.2 模型训练
+### 2.2 模型训练
 **1. 配置LoRA训练参数**
 
 ```python
@@ -132,7 +132,7 @@ trainer = SFTTrainer(
 
 ![](imgs/lora-train-files.png)
 
-#### 2.3 模型合并&推理
+### 2.3 模型合并&推理
 **1. 核心代码**
 
 ```python
@@ -162,21 +162,21 @@ merged_model = peft_model.merge_and_unload()
 
 ![](imgs/lora-merged-model.png)
 
-### 三、基于QLoRA的模型微调、合并和推理
+## 三、基于QLoRA的模型微调、合并和推理
 
 - 硬件资源：RTX 5090 * 1
 - 模型选择：Qwen/Qwen3-8B
 - 数据集选择：data/keywords_data_train.jsonl、data/keywords_data_test.jsonl
 - 参考文章：https://huggingface.co/docs/peft/developer_guides/quantization
 
-#### 3.1 环境准备
+### 3.1 环境准备
 
 **1. 安装bitsandbytes包**
 ```shell
 pip install bitsandbytes
 ```
 
-#### 3.2 模型训练
+### 3.2 模型训练
 **1. 集成QLoRA配置**
 ```python
 # 加载model和Tokenizer
@@ -213,7 +213,7 @@ tokenizer = AutoTokenizer.from_pretrained(model_name)
 模型训练结果文件：
 ![](imgs/QLoRA-train-files.png)
 
-#### 3.3 模型合并&推理
+### 3.3 模型合并&推理
 **1. 模型合并**
 
 见6_sft_QLoRA_inference.ipynb文件。逻辑同LoRA。
