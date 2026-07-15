@@ -13,7 +13,14 @@
 在 https://autodl.com/market/list 租用一台 RTX 5090 * 1卡
 ![](imgs/autodl-rtx5090.png)
 显卡配置详情:
-
+```shell
+CPU ：25 核心
+内存 ：90 GB
+GPU ：NVIDIA GeForce RTX 5090, 1
+存储：
+  系 统 盘/               ：4% 979M/30G
+  数 据 盘/root/autodl-tmp：28% 41G/150G
+```
 ![](imgs/rtx5090.png)
 
 **2. 配置环境变量**
