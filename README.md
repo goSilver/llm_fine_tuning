@@ -337,3 +337,31 @@ accelerate launch --config-file /root/.cache/huggingface/accelerate/default_conf
 分别执行 **2GPU** 下ZeRO3的训练耗时如下：
 ![](imgs/zero-with-2gpu.png)
 
+## 六、基于LLaMA Factory的模型微调
+
+### 6.1 环境准备
+**1. 安装LLaMA Factory**
+
+```shell
+git clone --depth 1 https://github.com/hiyouga/LLaMA-Factory.git
+cd LLaMA-Factory
+pip install -e .
+pip install -r requirements/metrics.txt
+```
+参考文章：https://llamafactory.readthedocs.io/en/latest/getting_started/installation.html#llama-factory
+
+
+**2. 启动web ui**
+```shell
+llamafactory-cli webui
+```
+参考文章：https://llamafactory.readthedocs.io/en/latest/getting_started/webui.html
+
+**3. 建立SSH连接**
+```shell
+ssh -CNg -L 7860:127.0.0.1:7860 -p 17084 root@connect.bjb2.seetacloud.com
+```
+**4. 访问web ui**
+本地浏览器访问：http://127.0.0.1:7860
+![](imgs/llama-factory-webui.png)
+
