@@ -366,3 +366,5 @@ ssh -CNg -L 7860:127.0.0.1:7860 -p 17084 root@connect.bjb2.seetacloud.com
 本地浏览器访问：http://127.0.0.1:7860
 ![](imgs/llama-factory-webui.png)
 
+**5. 训练数据集**
+![](imgs/llama-train-result.png)
