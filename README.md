@@ -368,3 +368,86 @@ ssh -CNg -L 7860:127.0.0.1:7860 -p 17084 root@connect.bjb2.seetacloud.com
 
 **5. 训练数据集**
 ![](imgs/llama-train-result.png)
+
+## 七、综合实战
+### 7.1 背景说明
+某法律公司需要训练一个用于日常智能咨询的垂直领域大模型LawGPT，要求模型需要具备如下能力：
+1. 法律实务咨询回复需要专业
+2. 法律法条引用需要真实
+3. 法律案件援引需要真实
+4. 回答风格需要言简意赅，法言法语不罗嗦
+5. 需要将自我认知修改成华少科技研发的LawGPT
+
+### 7.2 环境准备
+1. 硬件资源：vGPU-32GB(32GB) * 3
+2. 模型选择：Qwen/Qwen3-4B-Instruct-2507
+```shell
+# 安装modelscope
+pip install modelscope[framework]
+# 安装torch
+pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu126
+# 下载模型
+modelscope download --model Qwen/Qwen3-4B-Instruct-2507 --local_dir ./autodl-tmp/models/Qwen/Qwen3-4B-Instruct-2507
+```
+
+### 7.3 数据准备
+1. 数据集
+   1. 中国现行法律法规数据集：/inaction/data/Chinese-Laws
+   2. 专业法律咨询问答数据集：/inaction/data/chinese_law_ft_dataset
+   3. 文档型数据集：/inaction/data/clause_list.json
+   4. 自我认知数据集：/inaction/data/identity_modify.json
+
+2. 数据处理
+   3. 数据抽取&准备：extract_raw_data.ipynb
+   4. 统一封装成alpaca格式：data_manipulation.ipynb
+
+### 7.4 模型训练
+1. **训练配置&指令**
+
+训练配置：
+见qwen3_4b.yaml
+
+训练指令：
+```shell
+CUDA_VISIBLE_DEVICES=0,1,2 FORCE_TORCHRUN=1 NNODES=1 NODE_RANK=0 NPROC_PER_NODE=3 MASTER_ADDR=127.0.0.1 MASTER_PORT=29500 SWANLAB_IGNORE_RANKS=1 llamafactory-cli train /root/qwen3_4b.yaml
+```
+
+2. **训练开始**
+![](imgs/inaction/train-start.png)
+
+3. **GPU使用情况**
+![](imgs/inaction/gpu-usage.png)
+
+
+### 7.5 训练结果
+1. **训练完成**
+![](imgs/inaction/train-result.png)
+
+2. **训练指标**
+![](imgs/inaction/train-metrics.png)
+
+**训练指标摘要：**
+
+1. **学习率 lr**：正常预热 + 余弦衰减调度，配置策略合规。
+ 2. **训练 loss**：前期快速回落，后期缓慢收敛，整体走势平稳，无剧烈反弹。
+ 3. **梯度范数 grad\_norm**：存在持续性震荡，震荡中枢缓慢抬升；无极端尖峰，不属于恶性梯度爆炸，但梯度稳定性一般。
+ 4. **epoch 稳步递增**，训练流程正常运行，训练算力总 FLOPs 稳步累积。
+
+**效果特征**
+1. 回答高度简洁（对比DeepSeek等模型的冗长输出）
+2. 普遍包含法条或案例引用（如《残疾人保障法》第37条）
+
+**法条记忆局限性分析**
+1. 单条法条在10 epoch中仅出现10次，导致“第X条”精准记忆困难
+2. 解决方案：增加epoch数提升重复曝光；或在推理阶段Prompt约束隐藏法条编号，仅保留内容正确性
+
+### 7.6 模型合并&推理&导出
+合并基座模型和微调模型，验证模型效果:
+1. 合并基座模型和微调模型
+2. 自我认知微调生效
+3. 垂类知识微调生效
+![](imgs/inaction/model-merge-and-chat.png)
+
+4. 模型导出
+![](imgs/inaction/model-merge-and-export.png)
+
