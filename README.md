@@ -406,6 +406,26 @@ modelscope download --model Qwen/Qwen3-4B-Instruct-2507 --local_dir ./autodl-tmp
 
 训练配置：
 见qwen3_4b.yaml
+```shell
+### 核心参数说明
+### method
+stage: sft                    # 训练阶段：sft（监督微调）
+do_train: true                # 是否执行训练
+finetuning_type: lora         # 微调方式：lora（低秩适配）
+lora_rank: 8                  # LoRA 秩维度，控制适配器参数量
+lora_target: all              # LoRA 目标模块，"all" 表示所有线性层
+
+### train
+per_device_train_batch_size: 8         # 每 GPU 训练 batch size（根据显存大小调整）
+gradient_accumulation_steps: 8          # 梯度累积步数（等效 batch = 8 × 8 × GPU 数）
+learning_rate: 1.0e-4                   # 学习率
+num_train_epochs: 10.0                  # 训练轮数
+lr_scheduler_type: cosine               # 学习率调度策略（cosine 余弦退火）
+warmup_ratio: 0.1                       # 前 10% 步数用于学习率预热
+bf16: true                              # 启用 bfloat16 混合精度训练（节省显存）
+ddp_timeout: 180000000                  # DDP 分布式训练超时时间（毫秒）
+resume_from_checkpoint: null            # 断点续训的 checkpoint 路径（null 表示从头训练）
+```
 
 训练指令：
 ```shell
