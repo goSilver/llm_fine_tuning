@@ -24,10 +24,31 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 def load_model(
     model_path: str,
+    base_model: str | None = None,
     dtype: torch.dtype = torch.float16,
     device_map: str = "auto",
 ):
-    """加载已合并的模型和分词器"""
+    """
+    加载模型和分词器。
+
+    - 不带 --base_model：加载已合并的完整模型
+    - 带 --base_model：加载基座模型 + LoRA adapter → 合并
+    """
+    if base_model:
+        from peft import PeftModel
+
+        tokenizer = AutoTokenizer.from_pretrained(base_model, trust_remote_code=True)
+        base = AutoModelForCausalLM.from_pretrained(
+            base_model,
+            torch_dtype=dtype,
+            device_map=device_map,
+            trust_remote_code=True,
+        )
+        model = PeftModel.from_pretrained(base, model_path)
+        model = model.merge_and_unload()
+        model.eval()
+        return model, tokenizer
+
     tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
     model = AutoModelForCausalLM.from_pretrained(
         model_path,
@@ -181,7 +202,8 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="批量评估微调模型在 keywords 测试集上的表现")
-    parser.add_argument("--model_path", type=str, required=True, help="合并后模型的路径")
+    parser.add_argument("--model_path", type=str, required=True, help="合并模型路径 或 LoRA adapter 路径（需配合 --base_model）")
+    parser.add_argument("--base_model", type=str, default=None, help="基座模型路径（加载 LoRA adapter 时必须指定）")
     parser.add_argument("--test_data", type=str, default="data/keywords_data_test.jsonl", help="测试数据路径")
     parser.add_argument("--output", type=str, required=True, help="评估结果 JSON 输出路径")
     parser.add_argument("--max_new_tokens", type=int, default=128)
@@ -192,7 +214,9 @@ def main():
     dtype = dtype_map.get(args.dtype, torch.float16)
 
     print(f"加载模型: {args.model_path}")
-    model, tokenizer = load_model(args.model_path, dtype=dtype)
+    if args.base_model:
+        print(f"  基座模型: {args.base_model}")
+    model, tokenizer = load_model(args.model_path, base_model=args.base_model, dtype=dtype)
 
     print(f"开始评估: {args.test_data}")
     results = run_evaluation(

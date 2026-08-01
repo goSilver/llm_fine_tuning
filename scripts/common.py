@@ -187,7 +187,13 @@ def load_result(exp_id: str, phase: int) -> dict:
 
 
 def load_all_results() -> dict[str, dict]:
-    """加载全部实验结果，返回 {exp_id: result_dict}"""
+    """加载全部实验结果。支持两种格式：
+    1. dict + exp_id：sweep_lora.py 保存的训练指标
+    2. list + prediction/reference：eval_harness.py 的评估结果（自动计算 EM/F1）
+    返回 {exp_id: result_dict}
+    """
+    from .metrics import evaluate_all
+
     all_results = {}
     if not RESULTS_DIR.exists():
         return all_results
@@ -196,8 +202,26 @@ def load_all_results() -> dict[str, dict]:
         if not phase_dir.is_dir():
             continue
         for result_file in phase_dir.glob("*.json"):
+            exp_id = result_file.stem  # 文件名即 exp_id
             with open(result_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
+
+            if isinstance(data, dict) and "exp_id" in data:
                 all_results[data["exp_id"]] = data
+            elif isinstance(data, list) and len(data) > 0 and "prediction" in data[0]:
+                # raw eval 列表 → 计算指标
+                predictions = [r["prediction"] for r in data]
+                references = [r["reference"] for r in data]
+                metrics = evaluate_all(predictions, references)
+                existing = all_results.get(exp_id, {})
+                existing.update({
+                    "exp_id": exp_id,
+                    "em": metrics["em"],
+                    "token_f1": metrics["token_f1"],
+                    "precision": metrics["precision"],
+                    "recall": metrics["recall"],
+                    "format_compliance": metrics["format_compliance"],
+                })
+                all_results[exp_id] = existing
 
     return all_results

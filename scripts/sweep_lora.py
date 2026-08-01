@@ -167,17 +167,19 @@ def load_model_for_method(model_name: str, method: str, quant_config: dict | Non
     tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
 
     if method == "qlora" and quant_config:
-        bnb_config = BitsAndBytesConfig(
-            load_in_4bit="int8" not in str(quant_config),
-            load_in_8bit="int8" in str(quant_config),
-            bnb_4bit_quant_type=quant_config.get("quant_type", "nf4"),
-            bnb_4bit_use_double_quant=quant_config.get("double_quant", True),
-            bnb_4bit_compute_dtype=torch.bfloat16,
-        )
+        is_8bit = quant_config.get("is_8bit", False)
+        if is_8bit:
+            bnb_config = BitsAndBytesConfig(load_in_8bit=True)
+        else:
+            bnb_config = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type=quant_config.get("quant_type", "nf4"),
+                bnb_4bit_use_double_quant=quant_config.get("double_quant", True),
+                bnb_4bit_compute_dtype=torch.bfloat16,
+            )
         model = AutoModelForCausalLM.from_pretrained(
             model_name,
-            quantization_config=bnb_config if not quant_config.get("is_8bit") else None,
-            load_in_8bit=quant_config.get("is_8bit", False),
+            quantization_config=bnb_config,
             torch_dtype=torch.bfloat16,
             trust_remote_code=True,
         )

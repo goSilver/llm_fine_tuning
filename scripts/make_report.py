@@ -8,9 +8,13 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
-from common import load_all_results
+# 确保项目根目录在 sys.path 中
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from scripts.common import load_all_results
 
 
 # ============================================================
