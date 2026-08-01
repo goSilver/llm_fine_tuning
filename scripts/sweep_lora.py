@@ -21,6 +21,10 @@ import os
 import sys
 from pathlib import Path
 
+# === AutoDL 国内环境：使用 HF 镜像 ===
+os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+os.environ.setdefault("HF_HOME", "/root/autodl-tmp/hf")
+
 # 将项目根目录加入 path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

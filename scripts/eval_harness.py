@@ -10,8 +10,13 @@
 """
 
 import json
+import os
 import time
 from pathlib import Path
+
+# === AutoDL 国内环境：使用 HF 镜像 ===
+os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+os.environ.setdefault("HF_HOME", "/root/autodl-tmp/hf")
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -166,3 +171,49 @@ def load_eval_results(input_path: str) -> list[dict]:
     """加载评估原始结果"""
     with open(input_path, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+# ============================================================
+# CLI 入口
+# ============================================================
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description="批量评估微调模型在 keywords 测试集上的表现")
+    parser.add_argument("--model_path", type=str, required=True, help="合并后模型的路径")
+    parser.add_argument("--test_data", type=str, default="data/keywords_data_test.jsonl", help="测试数据路径")
+    parser.add_argument("--output", type=str, required=True, help="评估结果 JSON 输出路径")
+    parser.add_argument("--max_new_tokens", type=int, default=128)
+    parser.add_argument("--dtype", type=str, default="float16", help="模型加载精度")
+    args = parser.parse_args()
+
+    dtype_map = {"float16": torch.float16, "bfloat16": torch.bfloat16, "float32": torch.float32}
+    dtype = dtype_map.get(args.dtype, torch.float16)
+
+    print(f"加载模型: {args.model_path}")
+    model, tokenizer = load_model(args.model_path, dtype=dtype)
+
+    print(f"开始评估: {args.test_data}")
+    results = run_evaluation(
+        model, tokenizer,
+        test_data_path=args.test_data,
+        max_new_tokens=args.max_new_tokens,
+    )
+
+    save_eval_results(results, args.output)
+
+    # 快速汇总
+    predictions = [r["prediction"] for r in results]
+    references = [r["reference"] for r in results]
+
+    from metrics import evaluate_all
+    metrics = evaluate_all(predictions, references)
+    print(f"\n评估完成 ({len(results)} 条):")
+    print(f"  EM: {metrics['em']:.2%}")
+    print(f"  Token-F1: {metrics['token_f1']:.2%}")
+    print(f"  格式合规率: {metrics['format_compliance']:.2%}")
+
+
+if __name__ == "__main__":
+    main()
