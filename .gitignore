@@ -164,3 +164,7 @@ cython_debug/
 
 # Large dataset directory (372MB+ legal data)
 9_inaction/
+
+# Draft/temp docs
+重构方案.md
+README copy.md
