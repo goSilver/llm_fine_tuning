@@ -169,3 +169,4 @@ cython_debug/
 refactoring.md
 README copy.md
 data/psychology_data.jsonl
+doc/

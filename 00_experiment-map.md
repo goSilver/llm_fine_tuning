@@ -1,6 +1,8 @@
 # 实验登记表 — 大模型微调受控实验体系
 
-> 本文档是全部 12 个实验的结构化索引和复现指南。核心结论与深度分析见 [README.md](README.md)。
+> 本文档是全部 17 个实验的结构化索引和复现指南。核心结论与深度分析见 [README.md](README.md)。
+>
+> **Phase 1-5（Exp 1-12）**：微调方法与超参科学 | **Phase 6（Exp 13-14）**：理论基础与 DPO 对齐 | **Phase 7（Exp 15-17）**：部署与评估
 
 ---
 
@@ -45,6 +47,34 @@
 | 5 | 12 | 同数据同任务 5 方法全维度横向对比 | DeepSpeed ZeRO3 | keywords/1000步 | 方法（补齐总表） | `8b_sft-deepspeed-zeRO3-keywords.py` | ~1 hr |
 
 **总计：12 个实验，~35 GPU 小时。**
+
+---
+
+## Phase 6-7 扩展实验（Exp 13-17）
+
+| Phase | Exp# | 科学问题 | 方法 | 变化维度 | 代码 | GPU 成本 |
+|-------|------|---------|------|---------|------|---------|
+| 6 | 13 | RoPE/GQA/SwiGLU/MoE 各自解决了什么问题？ | 手写实现+验证 | 理论理解 | `exp13-theory-foundation.ipynb` | 0 |
+| 6 | 14 | DPO 能否在 SFT 基础上进一步提升 keywords 质量？ | TRL DPOTrainer | DPO beta / 偏好数据构造 | `exp14-dpo-train.ipynb` | ~3 hr |
+| 7 | 15 | 如何将微调模型部署为高性能 API 服务？ | vLLM + OpenAI API | 并发数 / GPU 利用率 | `exp15-vllm-deploy.ipynb` | ~2 hr |
+| 7 | 16 | 部署后的模型能力与性能如何量化评估？ | EvalScope eval + perf | 并发水平 / 评测数据集 | `exp16-evalscope-benchmark.ipynb` | ~3 hr |
+| 7 | 17 | 如何实现从训练到部署的全流程自动化？ | e2e pipeline | 流程集成 | `exp17-e2e-integration.ipynb` | ~2 hr |
+
+**Exp 13-17 新增总计：~10 GPU 小时（AutoDL 按需）。**
+
+**全部 17 个实验：~45 GPU 小时。**
+
+---
+
+### Phase 6-7 新增代码
+
+- `exp13-theory-foundation.ipynb` — RoPE/GQA/SwiGLU/MoE 手写实现与可视化
+- `exp14-dpo-train.ipynb` — DPO 偏好对齐训练（TRL DPOTrainer）
+- `exp15-vllm-deploy.ipynb` — vLLM 模型部署与 API 测试
+- `exp16-evalscope-benchmark.ipynb` — EvalScope 基准评测 + 压力测试
+- `exp17-e2e-integration.ipynb` — 端到端集成项目
+- `scripts/prepare_dpo_data.py` — DPO 偏好数据自动构造
+- `scripts/e2e_pipeline.sh` — 一键全流程自动化脚本
 
 ---
 
@@ -93,4 +123,10 @@ python scripts/sweep_lora.py --mode overfit  # Exp 8
 python scripts/make_report.py               # 全部表格输出到 stdout
 python scripts/make_report.py --table 1     # 只生成算法横向总表
 python scripts/make_report.py --output report.md  # 保存到文件
+
+# 4. 构造 DPO 偏好数据
+python scripts/prepare_dpo_data.py --eval_json results/phase6/sft_eval.json
+
+# 5. 端到端流水线
+bash scripts/e2e_pipeline.sh
 ```

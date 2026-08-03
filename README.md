@@ -469,11 +469,88 @@ ZeRO3 × 4GPU 在 keywords 数据上跑 1000 步，配置与 Phase 1-4 对齐，
 
 ### 被实验推翻的两个预测
 
-预测被推翻，比被验证，有更高的价值。
+预测被推翻，比被验证，有更高的实验价值。
 
 - **"2e-4 会导致 loss 尖峰" → 实验修正：2e-4 是最优 lr（38.87%）。** 原因：LoRA 的低参数空间天然有正则化效果，高 lr 不容易发散。常规推荐（5e-5）来自全参微调的经验值，不适用于 PEFT。
 
 - **"2000 步后加入过拟合" → 实验修正：4000 步也未出现拐点，F1 单调递增至 39.0%。** 原因：5k 子样本配合 LoRA r=8 的正则化，过拟合远比预期晚。同时发现 eval loss 和 Token-F1 衡量不同的东西——loss 不降了不代表质量不涨了。
+
+---
+
+## 八、Phase 6 — 理论基础与 DPO 对齐
+
+### 科学问题
+
+现代 LLM 架构的核心组件（RoPE、GQA、SwiGLU、MoE）各自解决了什么问题？在 SFT 基础上加 DPO 偏好对齐，能否进一步提升 keywords 任务的输出质量？
+
+### Exp 13：实战理论基础
+
+**内容**：手写实现 RoPE、GQA、SwiGLU、MoE，与 PyTorch/transformers 等效实现交叉验证。
+
+| 组件 | 解决的问题 | 一句话原理 |
+|------|-----------|----------|
+| **RoPE** | 位置编码 | 对 q/k 做旋转变换，旋转后内积天然表达到相对位置 |
+| **GQA** | KV Cache 显存 | Q 头分组共享 K/V，Qwen3 用 32Q 头 + 4KV 头，省 8× 显存 |
+| **SwiGLU** | FFN 表达能力 | SiLU 门控 + 值分支逐元素乘，比 ReLU 灵活 |
+| **MoE** | 模型容量 vs 计算量 | 多专家 + 稀疏激活，DeepSeek-V3 671B 只激活 37B |
+
+**代码**：`exp13-theory-foundation.ipynb`（0 GPU，纯本地可运行）
+
+### Exp 14：DPO 偏好对齐训练
+
+| 项目 | 配置 |
+|------|------|
+| 基座模型 | Qwen3-8B + SFT LoRA（合并后重新加 LoRA r=8） |
+| 方法 | TRL DPOTrainer |
+| 偏好数据 | 自动构造：chosen=参考答案, rejected=SFT 模型预测错误 |
+| 超参 | beta=0.1, max_steps=500, lr=5e-6, batch=2×4 |
+| 评估 | Token-F1 / 格式合规率 / 输出质量定性分析 |
+| 代码 | `exp14-dpo-train.ipynb` + `scripts/prepare_dpo_data.py` |
+
+**预期发现**：keywords 是结构化抽取任务，DPO 主要在格式合规方面有提升，F1 提升可能有限（0-1 个点）。如果 F1 无显著变化但输出更干净——也说明 DPO 的价值在风格对齐而非知识注入。
+
+---
+
+## 九、Phase 7 — 部署与评估
+
+### 科学问题
+
+如何将训练好的微调模型部署为高性能 API 服务？部署后如何系统化量化模型的能力和性能？
+
+### Exp 15：vLLM 模型部署
+
+**技术栈**：vLLM + OpenAI 兼容 API
+
+**流程**：合并 LoRA 权重 → vLLM serve 启动 → OpenAI SDK 调用 → 并发测试
+
+**vLLM 核心概念**：
+
+| 概念 | 说明 |
+|------|------|
+| **PagedAttention** | 将 KV Cache 分块管理（类似 OS 虚拟内存），消灭碎片，提升显存利用率 |
+| **Continuous Batching** | 不等整个 batch 完成就动态加入新请求，GPU 利用率更高 |
+| **OpenAI 兼容** | 原生支持 `/v1/chat/completions`，可直接替换 `openai` SDK 的 `base_url` |
+
+**代码**：`exp15-vllm-deploy.ipynb`（需 GPU）
+
+### Exp 16：EvalScope 系统化评估
+
+**两部分评估**：
+
+| 评估类型 | 工具 | 衡量什么 |
+|---------|------|---------|
+| **基准评测** (benchmark) | `evalscope eval` | 通用能力：gsm8k（数学推理）、ceval（中文综合） |
+| **压力测试** (perf) | `evalscope perf` | 工程性能：吞吐、延迟分布（P50/P95/P99）、TTFT |
+
+**关键洞察**：自建评估（`eval_harness.py` + `metrics.py`）和 EvalScope 是互补关系——前者做任务特定质量把关（Token-F1、格式合规率），后者做通用能力监控和性能基线。
+
+**代码**：`exp16-evalscope-benchmark.ipynb`（需 GPU + vLLM 运行中）
+
+### Exp 17：端到端集成
+
+**完整链路**：数据 → SFT → DPO → 合并 → vLLM 部署 → EvalScope 评估
+
+**代码**：`exp17-e2e-integration.ipynb` + `scripts/e2e_pipeline.sh`（一键全流程）
 
 ---
 
@@ -543,7 +620,15 @@ python scripts/make_report.py --output docs/experiment-report.md
 - **unsloth**: [unsloth.ai](https://unsloth.ai/)
 - **LLaMA-Factory**: [hiyouga/LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory)
 - **HuggingFace NLP Course (Ch.11)**: [Fine-tuning a pretrained model](https://huggingface.co/learn/llm-course/chapter11/3)
+- **DPO**: [Direct Preference Optimization](https://arxiv.org/abs/2305.18290) (Rafailov et al., 2023)
+- **vLLM**: [vLLM: Easy, Fast, and Cheap LLM Serving with PagedAttention](https://arxiv.org/abs/2309.06180) (Kwon et al., 2023)
+- **EvalScope**: [evalscope.readthedocs.io](https://evalscope.readthedocs.io/)
+- **RoPE**: [Rotary Position Embedding](https://arxiv.org/abs/2104.09864) (Su et al., 2021)
 
 ---
 
-> **当前状态：** 全部 12 个实验已完成训练和评估，表 A/B/C 及所有消融表已填入实测数据。核心故事线——"容量 > 方法""rank 4 足够""4-bit 无损""lr 2e-4 最优""过拟合比你想象的晚""unsloth 加速不靠降配""5000 条数据就够了""ZeRO-3 零代价"——已全部被实验数据支撑。
+> **当前状态：** Phase 1-5（Exp 1-12）全部完成训练和评估，Phase 6-7（Exp 13-17）代码和方案已就绪，待 GPU 资源执行。
+>
+> **核心故事线（Phase 1-5）**："容量 > 方法""rank 8 即饱和""4-bit 无损""lr 2e-4 最优""过拟合比你想象的晚""unsloth 加速不靠降配""5000 条数据就够了""ZeRO-3 零代价"——全部被实验数据支撑。
+>
+> **工程落地线（Phase 6-7）**：DPO 偏好对齐 → vLLM 高性能部署 → EvalScope 系统化评估 → 端到端一键流程。
