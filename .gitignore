@@ -166,6 +166,6 @@ cython_debug/
 9_inaction/
 
 # Draft/temp docs
-重构方案.md
+refactoring.md
 README copy.md
 data/psychology_data.jsonl
