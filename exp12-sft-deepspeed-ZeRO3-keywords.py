@@ -85,8 +85,8 @@ print(f"验证集: {len(dataset_dict['test'])} 条")
 training_args = SFTConfig(
     output_dir="/root/autodl-tmp/sft/Qwen3-8B/sft-deepspeed-keywords",
     max_steps=1000,                       # 与 Phase 1-4 对齐
-    per_device_train_batch_size=8,
-    gradient_accumulation_steps=8,
+    per_device_train_batch_size=1,          # 从 8 降到 1
+    gradient_accumulation_steps=64,         # 从 8 提到 64，有效 batch 不变
     learning_rate=5e-5,                   # 与 Phase 1-4 对齐
     logging_steps=10,
     logging_dir="/root/tf-logs",
