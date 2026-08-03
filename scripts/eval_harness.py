@@ -46,6 +46,9 @@ def load_model(
         )
         model = PeftModel.from_pretrained(base, model_path)
         model = model.merge_and_unload()
+        if model.generation_config is not None:
+            model.generation_config.max_length = None
+            model.generation_config.top_k = None
         model.eval()
         return model, tokenizer
 
@@ -56,6 +59,10 @@ def load_model(
         device_map=device_map,
         trust_remote_code=True,
     )
+    # 清掉 unsloth 自带的 max_length/top_k，避免每次 generate 抛出警告
+    if model.generation_config is not None:
+        model.generation_config.max_length = None
+        model.generation_config.top_k = None
     model.eval()
     return model, tokenizer
 
