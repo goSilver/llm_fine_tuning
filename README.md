@@ -138,7 +138,7 @@ Qwen3-0.6B 通过 1000 步全参 SFT 能否将关键词抽取学到可用水平�
 | 数据 | keywords_data_train.jsonl（49,500 条） |
 | 超参 | max_steps=1000, batch=4, lr=5e-5, warmup=50, bf16, seed=42 |
 | 评估 | EM / Token-F1 / 格式合规率，500 条测试集 |
-| 代码 | `1_sft-train.ipynb` + `2_sft-inference.ipynb` + `scripts/eval_harness.py` |
+| 代码 | `exp1-sft-full-train-06B.ipynb` + `inference-exp1-sft-full.ipynb` + `scripts/eval_harness.py` |
 | 输出 | 基线指标 + loss 曲线 + 错误样例分类 |
 
 **训练前（未微调模型）**：
@@ -259,7 +259,7 @@ LoRA 的实际更新为 `ΔW = (alpha/r) × BA`。当扫描 r 时，若 alpha �
 | Exp 3 | LoRA | bf16 | **量化** |
 | Exp 4 | QLoRA | nf4 + double_quant | ↑ 只有这个变了 |
 
-已有代码：`5_sft-QLoRA-train.ipynb`。
+已有代码：`exp4-sft-QLoRA-train-8B.ipynb`。
 
 ### QLoRA 配置
 
@@ -398,7 +398,7 @@ LoRA 的 rank（r）、学习率（lr）、batch size 各自独立如何影响�
 
 ### Exp 10：数据规模消融
 
-在 LoRA-8B（r=4）上，固定 1000 步扫描 N ∈ {1k, 2k, 5k, 10k, 25k, 49.5k}。代码：`scripts/subsample_data.py` + `exp10_train.py`。
+在 LoRA-8B（r=4）上，固定 1000 步扫描 N ∈ {1k, 2k, 5k, 10k, 25k, 49.5k}。代码：`scripts/subsample_data.py` + `exp10-train.ipynb`。
 
 #### 实验设计边界
 
@@ -449,7 +449,7 @@ ZeRO-3: +参数分片       → 参数(bf16) 16GB → 4GPU: 4GB/卡
 
 ### Exp 12：补齐 5 方法同数据横向对比（可选）
 
-ZeRO3 × 4GPU 在 keywords 数据上跑 1000 步，配置与 Phase 1-4 对齐，补全表 A 最后一行。已有代码：`8b_sft-deepspeed-zeRO3-keywords.py`。
+ZeRO3 × 4GPU 在 keywords 数据上跑 1000 步，配置与 Phase 1-4 对齐，补全表 A 最后一行。已有代码：`exp12-sft-deepspeed-ZeRO3-keywords.py`。
 
 ---
 
@@ -505,9 +505,29 @@ ZeRO3 × 4GPU 在 keywords 数据上跑 1000 步，配置与 Phase 1-4 对齐，
 | 偏好数据 | 自动构造：chosen=参考答案, rejected=SFT 模型预测错误 |
 | 超参 | beta=0.1, max_steps=500, lr=5e-6, batch=2×4 |
 | 评估 | Token-F1 / 格式合规率 / 输出质量定性分析 |
-| 代码 | `exp14-dpo-train.ipynb` + `scripts/prepare_dpo_data.py` |
+| 代码 | `exp14-dpo-train.ipynb` + `scripts/prepare_dpo_data_v2.py` |
 
-**预期发现**：keywords 是结构化抽取任务，DPO 主要在格式合规方面有提升，F1 提升可能有限（0-1 个点）。如果 F1 无显著变化但输出更干净——也说明 DPO 的价值在风格对齐而非知识注入。
+**实验结果**：
+
+**⚡ Reward Hacking 案例：DPO 教会了格式，却教废了内容。**
+
+| 方法 | Token-F1 | 格式合规率 |
+|------|----------|-----------|
+| SFT (LoRA r=4) | **37.66%** | 99.20% |
+| SFT + DPO (beta=0.1) | **15.89%** | **99.80%** |
+
+F1 暴跌 22 个点的三层归因：
+
+1. **偏好信号单一**：「简洁分号格式 > 冗长自然语言」只教了格式偏好，没教内容准确性。模型走捷径——随便编几个分号词就能拿高分，关键词质量断崖式下跌。
+2. **基座 rejected 含正确信息**：基座模型的长段落里混着正确关键词，DPO 却把它标记为整体差——模型无法区分「坏的是格式还是内容」，干脆连正确关键词也一并抑制。
+3. **beta=0.1 太松**：KL 惩罚过弱，模型为了最大化偏好得分偏离 SFT 太远，发生灾难性遗忘。
+
+**改进方向**：混合内容偏好对（正确关键词 > 错误关键词）与格式偏好对，比例 3:1；beta 提到 0.5；steps 降到 200；混入 20% SFT replay 防遗忘。
+
+**工程踩坑记录**：
+1. **4-bit merge 丢权重**：bitsandbytes 4-bit 模型上 `merge_and_unload()` 与 PEFT 不完全兼容，LoRA 权重未正确嵌入，模型退化回基座行为。解决：改 bf16 加载 + gradient checkpointing 控显存。
+2. **DPO 偏好对无效**：V1 用「参考答案 vs SFT 预测」构造偏好对，两者都是分号关键词格式，区分度太低导致 DPO 梯度无意义。解决：改为「参考答案 vs 基座模型输出」，利用基座模型的自然语言风格构造清晰的「简洁格式 > 冗长文本」偏好信号。
+3. **数据生成脚本 CPU 运行**：`from_pretrained` 本地路径不加 `device_map="auto"` 默认加载到 CPU，8×128 token 生成耗时 36 秒。加 `device_map="auto"` + `batch_decode` + batch=16 后降至 2 秒/批。
 
 ---
 
@@ -591,7 +611,7 @@ python scripts/subsample_data.py
 
 ```bash
 # Phase 1 — 基线（手动执行 notebook）
-jupyter notebook 1_sft-train.ipynb
+jupyter notebook exp1-sft-full-train-06B.ipynb
 
 # Phase 4 — 超参扫描（自动化）
 python scripts/sweep_lora.py --mode rank
@@ -602,7 +622,7 @@ python scripts/sweep_lora.py --mode quant
 python scripts/sweep_lora.py --mode overfit
 
 # Phase 5 — DeepSpeed 分布式
-accelerate launch --config-file default_config.yaml 8_sft-full-deepspeed.py
+accelerate launch --config-file default_config.yaml exp11-sft-deepspeed-zero.py
 
 # 生成报告
 python scripts/make_report.py --output docs/experiment-report.md

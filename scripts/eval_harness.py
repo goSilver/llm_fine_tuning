@@ -41,11 +41,17 @@ def load_model(
         base = AutoModelForCausalLM.from_pretrained(
             base_model,
             torch_dtype=dtype,
-            device_map=device_map,
+            device_map=None,            # adapter 路径下避免 accelerate hook 冲突
             trust_remote_code=True,
-        )
+        ).cuda()
         model = PeftModel.from_pretrained(base, model_path)
-        model = model.merge_and_unload()
+        # DPOTrainer 残留的 accelerate hook 会导致 merge 报错，先移除
+        try:
+            model = model.merge_and_unload()
+        except RuntimeError:
+            import accelerate
+            model = accelerate.utils.remove_hook_from_module(model)
+            model = model.merge_and_unload()
         if model.generation_config is not None:
             model.generation_config.max_length = None
             model.generation_config.top_k = None
@@ -56,9 +62,9 @@ def load_model(
     model = AutoModelForCausalLM.from_pretrained(
         model_path,
         torch_dtype=dtype,
-        device_map=device_map,
+        device_map=None,        # merged 模型单卡够用，不开 accelerate 避免 hook 冲突
         trust_remote_code=True,
-    )
+    ).cuda()                    # device_map=None 时默认 CPU，手动移 GPU
     # 清掉 unsloth 自带的 max_length/top_k，避免每次 generate 抛出警告
     if model.generation_config is not None:
         model.generation_config.max_length = None
