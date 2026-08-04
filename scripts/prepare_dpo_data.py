@@ -1,132 +1,309 @@
 #!/usr/bin/env python3
 """
-DPO 偏好数据构造脚本。
+DPO 偏好数据构造脚本 V2 — 基于基座模型生成 rejected 样本。
 
-从 SFT 模型的评估结果中自动构造 DPO 训练数据：
-- chosen = 参考答案（gold）
-- rejected = SFT 模型预测输出（与参考不一致的）
+策略：
+  chosen  = 训练数据参考答案（干净的关键词格式）
+  rejected = 基座模型（未微调）对同一 prompt 的输出（大段自然语言）
 
-用法:
-    python scripts/prepare_dpo_data.py \
-        --eval_json results/phase2/exp3_lora_8b.json \
-        --output_dir data/dpo_keywords \
-        --test_size 0.15
+这样构造的偏好对信号清晰：
+  - chosen：简洁分号分隔
+  - rejected：冗长自然语言段落
 
-输入格式（eval_results JSON）:
-    [{"question": "...", "reference": "...", "prediction": "...", ...}, ...]
-
-输出格式（TRL DPOTrainer 所需）:
-    {"prompt": "...", "chosen": "...", "rejected": "..."}
+用法：
+    python scripts/prepare_dpo_data_v2.py \
+        --train_data data/keywords_data_train.jsonl \
+        --test_data data/keywords_data_test.jsonl \
+        --output_dir data/dpo_keywords_v2 \
+        --max_samples 500
 """
 
 import argparse
 import json
 import os
 import random
+import re
+import time
 from pathlib import Path
 
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
-def prepare_dpo_data(
-    eval_json_path: str,
+
+def strip_think(text: str) -> str:
+    """剥离 <think>...</think> 块，只保留实际输出。"""
+    return re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL).strip()
+
+
+def is_good_keyword_format(text: str) -> bool:
+    """
+    检查文本是否是干净的关键词格式：
+    - 只含分号分隔的关键词（中英文、数字）
+    - 不含句号、冒号、换行等自然语言特征
+    - 长度合理（< 200 字符）
+    """
+    text = strip_think(text)
+    if len(text) > 200:
+        return False
+    if len(text) < 2:
+        return False
+    # 包含句号、冒号说明是自然语言
+    if "。" in text or "：" in text or "，" in text:
+        return False
+    if "\n" in text:
+        return False
+    return True
+
+
+def extract_prompt(conversation: list) -> str:
+    """从对话数据中提取 user prompt。"""
+    for item in conversation:
+        if item.get("role") == "user":
+            return item["content"]
+        if "human" in item:
+            return item["human"]
+    # fallback: 第一个消息的 human 部分
+    return conversation[0].get("human", "")
+
+
+def generate_base_model_responses(
+    model: AutoModelForCausalLM,
+    tokenizer: AutoTokenizer,
+    prompts: list[str],
+    batch_size: int = 16,
+) -> list[str]:
+    """用基座模型批量生成回答。基座模型没微调过，会输出大段自然语言。"""
+    responses = []
+    total_batches = (len(prompts) + batch_size - 1) // batch_size
+
+    for i in range(0, len(prompts), batch_size):
+        t0 = time.time()
+        batch = prompts[i:i + batch_size]
+        inputs = tokenizer(batch, return_tensors="pt", padding=True, truncation=True,
+                          max_length=400).to(model.device)
+
+        with torch.no_grad():
+            outputs = model.generate(
+                **inputs,
+                max_new_tokens=128,         # 128 足够区分自然语言 vs 关键词格式
+                do_sample=False,            # 贪心解码最快
+                pad_token_id=tokenizer.eos_token_id,
+            )
+
+        # batch_decode 比逐个 decode 快 10×+
+        full_texts = tokenizer.batch_decode(outputs, skip_special_tokens=True)
+        for prompt, full in zip(batch, full_texts):
+            response = full[len(prompt):].strip()
+            responses.append(response)
+
+        elapsed = time.time() - t0
+        batch_num = i // batch_size + 1
+        if batch_num % 10 == 0 or batch_num == 1:
+            rate = len(batch) / elapsed if elapsed > 0 else 0
+            print(f"  batch {batch_num}/{total_batches} | {elapsed:.1f}s | {rate:.1f} samples/s | "
+                  f"累计 {len(responses)} 条")
+
+    return responses
+
+
+def prepare_dpo_data_v2(
+    train_data_path: str,
+    test_data_path: str,
     output_dir: str,
-    test_size: float = 0.15,
+    max_samples: int = 500,
     seed: int = 42,
-    system_prompt: str = "你是一个关键词抽取助手。请严格按格式输出分号分隔的关键词，不要输出任何额外内容。",
-    min_diff_chars: int = 2,
-) -> None:
+    model_name: str = "Qwen/Qwen3-8B",
+):
     """
     Args:
-        eval_json_path: 评估结果 JSON 文件路径
+        train_data_path: 训练数据 JSONL（keywords_data_train.jsonl）
+        test_data_path: 测试数据 JSONL（keywords_data_test.jsonl）
         output_dir: 输出目录
-        test_size: 测试集比例
+        max_samples: 最多采样多少条构造偏好对（基座推理太慢）
         seed: 随机种子
-        system_prompt: 系统提示词
-        min_diff_chars: chosen 和 rejected 的最小字符差异，小于此值的认为"几乎相同"而跳过
+        model_name: 基座模型名称
+        train_test_split: DPO 训练/测试集划分比例
     """
     random.seed(seed)
+    torch.manual_seed(seed)
 
-    # ---- 1. 加载评估结果 ----
-    with open(eval_json_path, "r", encoding="utf-8") as f:
-        eval_results = json.load(f)
-    print(f"加载评估结果: {len(eval_results)} 条")
+    # ---- 1. 加载训练数据 ----
+    print(f"加载训练数据: {train_data_path}")
+    with open(train_data_path, "r", encoding="utf-8") as f:
+        raw_data = [json.loads(line) for line in f]
 
-    # ---- 2. 筛选有效偏好对 ----
-    dpo_pairs = []
-    skipped_same = 0
-    skipped_short = 0
+    # 采样（全量 49.5k 太大，采样足够构造偏好对）
+    if len(raw_data) > max_samples:
+        raw_data = random.sample(raw_data, max_samples)
+    print(f"采样 {len(raw_data)} 条构造偏好对")
 
-    for item in eval_results:
-        chosen = item["reference"].strip()
-        rejected = item["prediction"].strip()
-
-        # 跳过完全相同或几乎相同的
-        if chosen == rejected or abs(len(chosen) - len(rejected)) < min_diff_chars:
-            skipped_same += 1
+    # ---- 2. 提取 prompt 和 reference ----
+    entries = []
+    for item in raw_data:
+        conversation = item.get("conversation", [item])
+        prompt = extract_prompt(conversation)
+        # 参考答案：分号分隔的关键词
+        if isinstance(conversation, list):
+            for msg in conversation:
+                if msg.get("role") == "assistant":
+                    reference = msg["content"]
+                    break
+                if "assistant" in msg:
+                    reference = msg["assistant"]
+                    break
+            else:
+                continue
+        else:
             continue
 
-        # 跳过太短的预测（可能是空输出）
-        if len(rejected) < min_diff_chars:
-            skipped_short += 1
+        if not prompt or not reference:
             continue
+        if not is_good_keyword_format(reference):
+            continue  # 跳过参考答案本身格式不好的
 
-        # 构造 prompt
-        prompt = item["question"]
+        entries.append({"prompt": prompt, "reference": reference})
 
-        dpo_pairs.append({
-            "prompt": prompt,
-            "chosen": chosen,
-            "rejected": rejected,
-        })
+    print(f"有效条目: {len(entries)}")
 
-    print(f"有效偏好对: {len(dpo_pairs)} 条")
-    print(f"  跳过(完全相同): {skipped_same}")
-    print(f"  跳过(输出太短): {skipped_short}")
+    # ---- 3. 用基座模型一次性生成所有 rejected ----
+    print(f"\n加载基座模型: {model_name}")
+    model = AutoModelForCausalLM.from_pretrained(
+        model_name,
+        torch_dtype=torch.bfloat16,
+        trust_remote_code=True,
+        device_map="auto",          # 自动分配到 GPU
+    )
+    tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
 
-    # ---- 3. 打乱并划分 train/test ----
-    random.shuffle(dpo_pairs)
-    split_idx = int(len(dpo_pairs) * (1 - test_size))
-    train_pairs = dpo_pairs[:split_idx]
-    test_pairs = dpo_pairs[split_idx:]
+    # 收集所有 prompt（train + test，一次推理完）
+    train_prompts = [e["prompt"] for e in entries]
+    train_refs = [e["reference"] for e in entries]
 
-    # ---- 4. 保存 ----
+    # 加载测试数据
+    print(f"\n加载测试数据: {test_data_path}")
+    with open(test_data_path, "r", encoding="utf-8") as f:
+        test_raw = [json.loads(line) for line in f]
+
+    test_entries_raw = []
+    for item in test_raw:
+        conversation = item.get("conversation", [item])
+        prompt = extract_prompt(conversation)
+        if isinstance(conversation, list):
+            for msg in conversation:
+                if msg.get("role") == "assistant":
+                    reference = msg["content"]
+                    break
+                if "assistant" in msg:
+                    reference = msg["assistant"]
+                    break
+            else:
+                continue
+        else:
+            continue
+        if not prompt or not reference:
+            continue
+        if not is_good_keyword_format(reference):
+            continue
+        test_entries_raw.append({"prompt": prompt, "reference": reference})
+
+    test_prompts = [e["prompt"] for e in test_entries_raw]
+    test_refs = [e["reference"] for e in test_entries_raw]
+
+    # 合并所有 prompt，一次生成
+    all_prompts = train_prompts + test_prompts
+    print(f"基座模型生成 rejected（{len(all_prompts)} 条，train={len(train_prompts)}, test={len(test_prompts)}）...")
+    all_responses = generate_base_model_responses(model, tokenizer, all_prompts)
+
+    # 释放模型
+    del model
+    torch.cuda.empty_cache()
+
+    # 拆分回 train / test
+    train_responses = all_responses[:len(train_prompts)]
+    test_responses = all_responses[len(train_prompts):]
+
+    # ---- 4. 构造 DPO 偏好对 ----
+    def build_pairs(entries_list, refs_list, responses_list, label=""):
+        pairs = []
+        skipped_good = 0
+        skipped_same = 0
+        skipped_short = 0
+        for entry, ref, rejected_raw in zip(entries_list, refs_list, responses_list):
+            chosen = ref
+            rejected = strip_think(rejected_raw)
+            if len(rejected) < 5:
+                skipped_short += 1
+                continue
+            if is_good_keyword_format(rejected):
+                skipped_good += 1
+                continue
+            if chosen.strip() == rejected.strip():
+                skipped_same += 1
+                continue
+            pairs.append({"prompt": entry["prompt"], "chosen": chosen, "rejected": rejected})
+        if label:
+            print(f"  [{label}] 有效: {len(pairs)}, 跳过(格式好): {skipped_good}, "
+                  f"跳过(相同): {skipped_same}, 跳过(太短): {skipped_short}")
+        return pairs
+
+    print(f"\n=== DPO 数据构造结果 ===")
+    train_pairs = build_pairs(entries, train_refs, train_responses, "train")
+    test_pairs = build_pairs(test_entries_raw, test_refs, test_responses, "test")
+
+    # ---- 5. 保存 ----
     os.makedirs(output_dir, exist_ok=True)
 
+    random.shuffle(train_pairs)
     train_path = os.path.join(output_dir, "train.jsonl")
+    with open(train_path, "w", encoding="utf-8") as f:
+        for p in train_pairs:
+            f.write(json.dumps(p, ensure_ascii=False) + "\n")
+
     test_path = os.path.join(output_dir, "test.jsonl")
+    with open(test_path, "w", encoding="utf-8") as f:
+        for p in test_pairs:
+            f.write(json.dumps(p, ensure_ascii=False) + "\n")
 
-    for path, pairs in [(train_path, train_pairs), (test_path, test_pairs)]:
-        with open(path, "w", encoding="utf-8") as f:
-            for p in pairs:
-                f.write(json.dumps(p, ensure_ascii=False) + "\n")
+    print(f"\n训练集: {train_path} ({len(train_pairs)} 条)")
+    print(f"测试集: {test_path} ({len(test_pairs)} 条)")
 
-    print(f"\n保存 DPO 数据:")
-    print(f"  训练集: {train_path} ({len(train_pairs)} 条)")
-    print(f"  测试集: {test_path} ({len(test_pairs)} 条)")
-
-    # ---- 5. 打印样例 ----
+    # ---- 6. 打印样例 ----
     if train_pairs:
-        print("\n--- 样例（训练集第一条）---")
-        sample = train_pairs[0]
-        print(f"Prompt (前150字):   {sample['prompt'][:150]}...")
-        print(f"Chosen (参考):      {sample['chosen']}")
-        print(f"Rejected (模型预测): {sample['rejected']}")
+        print("\n========== 训练集样例 ==========")
+        s = train_pairs[0]
+        print(f"Prompt (前 120 字): {s['prompt'][:120]}...")
+        print(f"\n✅ Chosen (参考答案):")
+        print(f"   {s['chosen']}")
+        print(f"\n❌ Rejected (基座输出):")
+        print(f"   {s['rejected'][:200]}")
+        print(f"   ... (总长 {len(s['rejected'])} 字符)")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="构造 DPO 偏好训练数据")
-    parser.add_argument("--eval_json", required=True, help="评估结果 JSON 文件")
-    parser.add_argument("--output_dir", default="data/dpo_keywords", help="输出目录")
-    parser.add_argument("--test_size", type=float, default=0.15, help="测试集比例")
-    parser.add_argument("--seed", type=int, default=42, help="随机种子")
-    parser.add_argument("--min_diff_chars", type=int, default=2, help="最小字符差异")
+    parser = argparse.ArgumentParser(description="DPO 偏好数据构造 V2 — 基座模型生成 rejected")
+    parser.add_argument("--train_data", default="data/keywords_data_train.jsonl")
+    parser.add_argument("--test_data", default="data/keywords_data_test.jsonl")
+    parser.add_argument("--output_dir", default="data/dpo_keywords_v2")
+    parser.add_argument("--max_samples", type=int, default=500)
+    parser.add_argument("--model_name", default="Qwen/Qwen3-8B",
+                       help="模型名称或本地路径（优先使用 --model_path）")
+    parser.add_argument("--model_path", default=None,
+                       help="本地模型路径，如 /root/autodl-tmp/hf/... 或 /root/autodl-tmp/models/Qwen3-8B")
+    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
-    prepare_dpo_data(
-        eval_json_path=args.eval_json,
+    # 优先使用本地路径
+    model_source = args.model_path if args.model_path else args.model_name
+
+    prepare_dpo_data_v2(
+        train_data_path=args.train_data,
+        test_data_path=args.test_data,
         output_dir=args.output_dir,
-        test_size=args.test_size,
+        max_samples=args.max_samples,
         seed=args.seed,
-        min_diff_chars=args.min_diff_chars,
+        model_name=model_source,
     )
 
 
