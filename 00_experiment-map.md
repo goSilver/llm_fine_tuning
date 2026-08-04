@@ -1,6 +1,6 @@
 # 实验登记表 — 大模型微调受控实验体系
 
-> 本文档是全部 17 个实验的结构化索引和复现指南。核心结论与深度分析见 [README.md](README.md)。
+> 本文档是全部 15 个实验的结构化索引和复现指南。核心结论与深度分析见 [README.md](README.md)。
 >
 > **Phase 1-5（Exp 1-12）**：微调方法与超参科学 | **Phase 6（Exp 13-14）**：理论基础与 DPO 对齐 | **Phase 7（Exp 15-17）**：部署与评估
 
@@ -43,10 +43,9 @@
 | 4 | 8 | 什么时候开始过拟合？ | LoRA-8B | 5k 数据/rank | max_steps | `scripts/sweep_lora.py` | ~3 hr |
 | 4 | 9 | unsloth 提速来自框架还是配置？ | unsloth-8B | LoRA 配置对齐(r=4) | 框架 | `7b_sft-unsloth-matched-train.ipynb` | ~40 min |
 | 5 | 10 | 数据量加到多大才饱和？ | LoRA-8B | 步数/超参 | N ∈ {1k..49.5k} | `scripts/subsample_data.py` | ~4 hr |
-| 5 | 11 | ZeRO 各阶段在显存/吞吐/收敛上的真实代价 | Full-8B | 数据/epoch/lr | ZeRO{1,2,3}×GPU{2,4} | `8_sft-full-deepspeed.py` | ~15 hr |
-| 5 | 12 | 同数据同任务 5 方法全维度横向对比 | DeepSpeed ZeRO3 | keywords/1000步 | 方法（补齐总表） | `8b_sft-deepspeed-zeRO3-keywords.py` | ~1 hr |
+| 5 | 11 | ZeRO 各阶段代价 + 同任务补齐表A | Full-8B + ZeRO3 | 数据/epoch/lr | ZeRO{1,2,3}×GPU{2,4} | `exp11/exp12` | ~15 hr |
 
-**总计：12 个实验，~35 GPU 小时。**
+**总计：12 个实验，~35 GPU 小时。（Phase 6-7 扩展 +3 实验，共 15 实验 ~43 GPU 小时）**
 
 ---
 
@@ -62,7 +61,7 @@
 
 **Exp 13-17 新增总计：~10 GPU 小时（AutoDL 按需）。**
 
-**全部 17 个实验：~45 GPU 小时。**
+**全部 15 个实验：~43 GPU 小时。**
 
 ---
 
