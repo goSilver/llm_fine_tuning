@@ -104,7 +104,9 @@
 |------|------|------|------------|
 | Phase 1-4 （Exp 1-10） | RTX 5090 ×1 (32GB) | Qwen3-0.6B / 8B | ~20 hr |
 | Phase 5 （Exp 11-12） | RTX PRO 6000 96GB ×4 | Qwen3-8B | ~15 hr |
-| **合计** | — | — | **~35 hr** |
+| Phase 6 （Exp 13-14） | RTX 5090 ×1 (32GB) | Qwen3-8B | ~5 hr |
+| Phase 7 （Exp 15-16） | RTX PRO 6000 96GB 或 RTX 5090 ×1 | Qwen3-8B | ~3 hr |
+| **合计** | — | — | **~43 hr** |
 
 ### 1.5 为什么 8B 全参必须在 32GB 单卡上用 LoRA？（显存账本）
 
@@ -555,24 +557,32 @@ F1 暴跌 22 个点的三层归因：
 
 ### Exp 16：EvalScope 系统化评估
 
-**两部分评估**：
+**硬件**：RTX PRO 6000 96GB ×1，部署 Exp 3 SFT 模型（Qwen3-8B + LoRA r=8）。
 
-| 评估类型 | 工具 | 衡量什么 |
-|---------|------|---------|
-| **基准评测** (benchmark) | `evalscope eval` | 通用能力：gsm8k（数学推理）、ceval（中文综合） |
-| **压力测试** (perf) | `evalscope perf` | 工程性能：吞吐、延迟分布（P50/P95/P99）、TTFT |
+**基准评测（gsm8k 数学推理）**：
+
+| 模型 | gsm8k (50题) | 说明 |
+|------|-------------|------|
+| Qwen3-8B-SFT | **86.0%** | 微调后 |
+
+86% 是 gsm8k 的正常水平，说明 keywords 微调**未造成灾难性遗忘**——PEFT 有效保留了基座能力。
+
+**压力测试（4 档并发，38500+ tokens，成功率 100%）**：
+
+| 并发 | RPS | Gen/s | 延迟 avg | 延迟 p99 | TTFT avg | TTFT p99 |
+|------|-----|-------|----------|----------|----------|----------|
+| 1 | 0.85 | 83 | 1.17s | 1.54s | 61ms | 79ms |
+| 5 | 3.80 | 368 | 1.27s | 1.74s | 75ms | 112ms |
+| 10 | 6.87 | 688 | 1.41s | 1.87s | 90ms | 155ms |
+| 20 | 11.83 | 1109 | 1.53s | 2.24s | 143ms | 452ms |
+
+**三条结论**：
+
+1. **吞吐近乎线性扩展**：RPS 1→20 并发增长 14×，并行效率约 70%
+2. **TPOT 极其稳定**：P99 紧贴 avg，GPU 解码远未饱和
+3. **TTFT P99 在 20 并发跳至 452ms**：请求排队效应显现。建议并发 ≤10 或增大 `max-num-seqs`
 
 **关键洞察**：自建评估（`eval_harness.py` + `metrics.py`）和 EvalScope 是互补关系——前者做任务特定质量把关（Token-F1、格式合规率），后者做通用能力监控和性能基线。
-
-**代码**：`exp16-evalscope-benchmark.ipynb`（需 GPU + vLLM 运行中）
-
-### Exp 17：端到端集成
-
-**完整链路**：数据 → SFT → DPO → 合并 → vLLM 部署 → EvalScope 评估
-
-**代码**：`exp17-e2e-integration.ipynb` + `scripts/e2e_pipeline.sh`（一键全流程）
-
----
 
 ## 附录 A：复现指南
 
@@ -582,6 +592,9 @@ F1 暴跌 22 个点的三层归因：
 |------|-----|------|------|
 | Phase 1-4 | RTX 5090 (32GB) | 1 | ~20 GPU hr |
 | Phase 5 | RTX PRO 6000 (96GB) | 4 | ~15 GPU hr |
+| Phase 6 | RTX 5090 (32GB) | 1 | ~5 GPU hr |
+| Phase 7 | RTX PRO 6000 (96GB) 或 RTX 5090 (32GB) | 1 | ~3 GPU hr |
+| **合计** | — | — | **~43 GPU hr** |
 
 推荐平台：[AutoDL](https://autodl.com/market/list)（本项目所有实验均在此平台完成）。
 
@@ -597,6 +610,10 @@ pip install transformers datasets trl peft accelerate
 pip install bitsandbytes  # QLoRA
 pip install unsloth       # unsloth
 pip install deepspeed     # 分布式训练
+
+# Phase 6-7 新增
+pip install vllm           # 模型部署 (Exp 15)
+pip install evalscope[perf] # 模型评估与压测 (Exp 16)
 ```
 
 ### 数据准备
@@ -651,4 +668,4 @@ python scripts/make_report.py --output docs/experiment-report.md
 >
 > **核心故事线（Phase 1-5）**："容量 > 方法""rank 8 即饱和""4-bit 无损""lr 2e-4 最优""过拟合比你想象的晚""unsloth 加速不靠降配""5000 条数据就够了""ZeRO-3 零代价"——全部被实验数据支撑。
 >
-> **工程落地线（Phase 6-7）**：DPO 偏好对齐 → vLLM 高性能部署 → EvalScope 系统化评估 → 端到端一键流程。
+> **工程落地线（Phase 6-7）**：DPO 偏好对齐 → vLLM 高性能部署 → EvalScope 系统化评估。
